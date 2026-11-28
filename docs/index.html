@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100d14">
+  <title>Allegro Typing Academy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;1,800&family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <a class="brand" href="#practice"><span class="brand-mark" aria-hidden="true">♫</span><span>ALLEGRO<small>TYPING ACADEMY</small></span></a>
+      <nav aria-label="Main navigation">
+        <a href="#practice" id="practice-link" class="active" aria-current="page">Assessment</a>
+        <a href="#discography" id="discography-link">Discography <span id="nav-count">0</span></a>
+      </nav>
+    </header>
+
+    <main>
+      <section id="practice-view">
+        <div class="intro">
+          <div>
+            <h1>Find your <em>rhythm.</em></h1>
+            <p>Every keystroke plays a note. Keep your streak going and record your performance.</p>
+          </div>
+          <div class="record" aria-hidden="true"><span>♫</span></div>
+        </div>
+        <div class="workspace">
+          <div class="workspace-top">
+            <div><div class="section-label">TRACK <span id="test-number">01</span></div><h2>Typing assessment</h2></div>
+            <div class="settings">
+              <span class="setting-label">DURATION</span>
+              <div class="duration" role="group" aria-label="Test duration">
+                <button type="button" data-duration="15" aria-pressed="false">15s</button>
+                <button type="button" data-duration="30" aria-pressed="true">30s</button>
+                <button type="button" data-duration="60" aria-pressed="false">60s</button>
+              </div>
+            </div>
+          </div>
+          <div class="stats">
+            <div class="stat"><span>TIME LEFT</span><strong id="timer">0:30</strong></div>
+            <div class="stat"><span>SPEED</span><strong id="wpm">0 <small>WPM</small></strong></div>
+            <div class="stat"><span>ACCURACY</span><strong id="accuracy">100<small>%</small></strong></div>
+            <div class="stat combo" id="combo-stat"><span>STREAK</span><strong id="combo">0<small>×</small></strong></div>
+          </div>
+          <div class="time-track" aria-hidden="true"><div id="time-fill"></div></div>
+          <div class="typing-area" id="typing-area">
+            <div class="prompt-meta">
+              <span id="status" role="status">START TYPING TO PLAY</span>
+              <div class="equalizer" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+            <div id="prompt" class="prompt" aria-hidden="true"></div>
+            <p id="accessible-prompt" class="sr-only"></p>
+            <label for="typing-input" class="sr-only">Type the passage</label>
+            <textarea id="typing-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="accessible-prompt typing-help"></textarea>
+          </div>
+          <div class="workspace-bottom">
+            <div class="restart-controls">
+              <button type="button" id="restart" class="text-button"><span aria-hidden="true">↻</span> Restart</button>
+              <span id="typing-help"><kbd>Esc</kbd><span class="sr-only"> to restart</span></span>
+            </div>
+            <button type="button" id="sound-toggle" aria-pressed="true" class="sound-toggle"><span aria-hidden="true">♫</span> <span>Sound</span><span id="sound-state" aria-hidden="true">ON</span></button>
+          </div>
+        </div>
+      </section>
+
+      <section id="results-view" hidden>
+        <div class="page-heading">
+          <div class="section-label">ASSESSMENT COMPLETE</div>
+          <h1 tabindex="-1" id="results-heading">Track <em>complete.</em></h1>
+          <p id="result-caption" role="status">Saving your recording…</p>
+        </div>
+        <div class="result-card">
+          <span class="section-label">YOUR MUSICAL EVALUATION</span>
+          <div class="result-genre" id="result-genre"></div>
+          <div class="result-stats">
+            <div><span>WORDS / MIN</span><strong id="result-wpm"></strong></div>
+            <div><span>ACCURACY</span><strong id="result-accuracy"></strong></div>
+            <div><span>MUSICALITY</span><strong id="result-musicality"></strong></div>
+          </div>
+        </div>
+        <div class="result-actions">
+          <button type="button" class="primary-button" id="again">Play another track <span aria-hidden="true">↗</span></button>
+          <a href="#discography" class="secondary-link">View discography →</a>
+        </div>
+      </section>
+
+      <section id="discography-view" hidden>
+        <div class="page-heading"><h1>My <em>discography.</em></h1><p>Replay the notes from your typing assessments.</p></div>
+        <div class="discography-heading">
+          <h2>Your recordings <span class="section-label" id="recording-count">0 RECORDS</span></h2>
+          <a href="#practice" class="text-button">New assessment ↗</a>
+        </div>
+        <div id="albums" class="albums"></div>
+      </section>
+    </main>
+  </div>
+  <script src="discography.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
