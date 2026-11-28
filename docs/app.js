@@ -1,10 +1,40 @@
-const prompts = [
+const classicLines = [
   'I am a professional and I take my career very seriously.',
   'The quiet confidence of a person who has absolutely no idea what is happening.',
   'My keyboard and I are currently exploring our creative differences.',
   'A perfectly ordinary day to make some exceptionally questionable music.',
   'Success is simply a series of mistakes played at the right tempo.'
 ];
+const wordBank = {
+  subjects: ['The pianist', 'My keyboard', 'A nervous metronome', 'The conductor', 'Our tuba player', 'A confident beginner', 'The entire string section', 'My left hand', 'A suspicious cello', 'The audience', 'An ambitious triangle', 'The drummer'],
+  verbs: ['politely ignores', 'confidently misreads', 'accidentally invents', 'carefully rehearses', 'loudly questions', 'quietly negotiates with', 'dramatically abandons', 'secretly practices', 'bravely improvises over', 'gently apologizes to'],
+  objects: ['the sheet music', 'every single rest', 'a brand new genre', 'the key of C', 'the final chorus', 'an imaginary audience', 'the tempo marking', 'three wrong notes', 'the grand finale', 'a very long pause'],
+  endings: ['before lunch.', 'with great confidence.', 'at the worst possible moment.', 'for no clear reason.', 'in perfect rhythm.', 'while the critics take notes.', 'and calls it jazz.', 'one beat too early.', 'without any regrets.', 'during the quiet part.']
+};
+// Target word counts for each length setting; sentences are added until the target is reached.
+const lengthTargets = { short: 10, medium: 25, long: 50 };
+let promptLength = 'medium';
+const pick = list => list[Math.floor(Math.random() * list.length)];
+function makeSentence() {
+  if (Math.random() < .25) return pick(classicLines);
+  return `${pick(wordBank.subjects)} ${pick(wordBank.verbs)} ${pick(wordBank.objects)} ${pick(wordBank.endings)}`;
+}
+function generatePrompt(previous = '') {
+  const target = lengthTargets[promptLength];
+  for (let tries = 0; tries < 5; tries++) {
+    const sentences = [];
+    let words = 0;
+    while (words < target) {
+      const sentence = makeSentence();
+      if (sentences.includes(sentence)) continue;
+      sentences.push(sentence);
+      words += sentence.split(' ').length;
+    }
+    const text = sentences.join(' ');
+    if (text !== previous) return text;
+  }
+  return makeSentence();
+}
 const genres = ['Experimental Jazz Accident', 'Aggressively Ambient', 'Baroque and Confused', 'Keyboard Concerto in Why', 'Contemporary Finger Trouble', 'Unscheduled Percussion'];
 const $ = id => document.getElementById(id);
 let duration = 30, promptIndex = 0, prompt = '', startedAt = 0, interval = null, strokes = [], attempts = 0, mistakes = 0, finished = false, audioContext, playbackTimers = [];
@@ -83,7 +113,7 @@ function reset(next = false) {
   streak = 0;
   finished = false;
   if (next) promptIndex++;
-  prompt = prompts[promptIndex % prompts.length];
+  if (next || !prompt) prompt = generatePrompt(prompt);
   $('test-number').textContent = String(promptIndex + 1).padStart(2, '0');
   $('accessible-prompt').textContent = prompt;
   input.value = '';
@@ -214,6 +244,15 @@ document.querySelectorAll('[data-duration]').forEach(button => {
     duration = Number(button.dataset.duration);
     document.querySelector('[data-duration][aria-pressed="true"]').setAttribute('aria-pressed', 'false');
     button.setAttribute('aria-pressed', 'true');
+    reset();
+  };
+});
+document.querySelectorAll('[data-length]').forEach(button => {
+  button.onclick = () => {
+    promptLength = button.dataset.length;
+    document.querySelector('[data-length][aria-pressed="true"]').setAttribute('aria-pressed', 'false');
+    button.setAttribute('aria-pressed', 'true');
+    prompt = generatePrompt(prompt);
     reset();
   };
 });
