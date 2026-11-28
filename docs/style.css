@@ -218,6 +218,8 @@ kbd { padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; color
 }
 .sound-toggle span:first-child, .sound-toggle[aria-pressed="true"] #sound-state { color: var(--pink); }
 #sound-state { display: inline-block; min-width: 3ch; }
+.music-credit { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+.music-credit a { color: inherit; text-decoration: underline; }
 
 .result-card { max-width: 780px; padding: 28px; }
 .result-genre { margin: 10px 0 20px; font: 800 clamp(36px, 6vw, 64px)/.95 var(--display); }

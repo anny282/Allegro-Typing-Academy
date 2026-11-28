@@ -101,62 +101,66 @@ let streak = 0;
 let previousInput = '';
 let soundEnabled = true;
 let feedbackTimer;
-let ambientMusic;
+const backgroundPlaylist = [
+  ['ave-maria.mp3', 'Ave Maria (Franz Schubert), sung by Dorothea Fayne with Uwe Streibel on piano',
+    'https://commons.wikimedia.org/wiki/File:Franz_Schubert_-_Ellens_dritter_Gesang.oga', 'CC BY 3.0',
+    'https://creativecommons.org/licenses/by/3.0/'],
+  ['downhearted-blues.mp3', 'Downhearted Blues, sung by Bessie Smith',
+    'https://commons.wikimedia.org/wiki/File:Bessie_Smith_-_Downhearted_Blues_(1923).ogg', 'Public domain',
+    'https://creativecommons.org/publicdomain/mark/1.0/']
+];
+const backgroundTrack = new Audio();
+backgroundTrack.loop = true;
+backgroundTrack.volume = .12;
+backgroundTrack.preservesPitch = false;
+backgroundTrack.webkitPreservesPitch = false;
+let pitchReset;
+let remainingTracks = [];
+let currentTrack;
 
-function resumeAudio() {
-  if (soundEnabled && audioContext?.state === 'suspended') {
-    audioContext.resume().catch(error => console.warn('Audio unavailable:', error));
-  }
+function chooseBackgroundTrack() {
+  if (!remainingTracks.length) remainingTracks = [...backgroundPlaylist];
+  const choices = remainingTracks.filter(track => track !== currentTrack);
+  currentTrack = pick(choices);
+  remainingTracks.splice(remainingTracks.indexOf(currentTrack), 1);
+  const [file, title, source, license, licenseUrl] = currentTrack;
+
+  stopAmbientMusic();
+  backgroundTrack.src = file;
+  $('music-title').textContent = title;
+  if (source) $('music-title').href = source;
+  else $('music-title').removeAttribute('href');
+  $('music-license').textContent = license || 'Local file';
+  if (licenseUrl) $('music-license').href = licenseUrl;
+  else $('music-license').removeAttribute('href');
+  startAmbientMusic();
 }
 
 function startAmbientMusic() {
-  if (!soundEnabled || ambientMusic) return;
-  try {
-    audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
-    const ctx = audioContext;
-    resumeAudio();
-    const output = ctx.createGain();
-    output.gain.value = 1;
-    output.connect(ctx.destination);
-    const chords = [[48, 55, 64, 67], [45, 52, 60, 67], [41, 48, 57, 64], [43, 50, 57, 62]];
-    let chordIndex = 0;
-    let nextChordAt = ctx.currentTime;
-    const playChord = () => {
-      const now = ctx.currentTime;
-      nextChordAt = now + 4.2;
-      const chord = chords[chordIndex];
-      chordIndex = (chordIndex + 1) % chords.length;
-      chord.forEach((note, index) => {
-        const voice = ctx.createOscillator();
-        const gain = ctx.createGain();
-        const start = now + index * .14;
-        voice.frequency.value = 440 * 2 ** ((note - 69) / 12);
-        gain.gain.setValueAtTime(0, start);
-        gain.gain.linearRampToValueAtTime(index === 0 ? .036 : .023, start + 1.25);
-        gain.gain.linearRampToValueAtTime(0, start + 5.4);
-        voice.connect(gain);
-        gain.connect(output);
-        voice.onended = () => gain.disconnect();
-        voice.start(start);
-        voice.stop(start + 5.4);
-      });
-    };
-    playChord();
-    ambientMusic = { output, timer: setInterval(() => {
-      if (ctx.state === 'running' && ctx.currentTime >= nextChordAt) playChord();
-    }, 200) };
-  } catch (error) { console.warn('Background music unavailable:', error); }
+  if (!soundEnabled || !backgroundTrack.paused) return;
+  backgroundTrack.play().catch(error => {
+    if (error.name !== 'NotAllowedError' && error.name !== 'AbortError') {
+      console.warn('Background music unavailable:', error);
+    }
+  });
+}
+
+function resetBackgroundPitch() {
+  clearTimeout(pitchReset);
+  backgroundTrack.playbackRate = 1;
 }
 
 function stopAmbientMusic() {
-  if (!ambientMusic) return;
-  const { output, timer } = ambientMusic;
-  clearInterval(timer);
-  ambientMusic = null;
-  const now = audioContext.currentTime;
-  output.gain.setValueAtTime(1, now);
-  output.gain.linearRampToValueAtTime(0, now + .25);
-  setTimeout(() => output.disconnect(), 300);
+  backgroundTrack.pause();
+  resetBackgroundPitch();
+}
+
+function warpBackgroundMusic(key, wrong) {
+  if (backgroundTrack.paused) return;
+  const bends = [.84, .94, 1.09, 1.19];
+  backgroundTrack.playbackRate = wrong ? .72 : bends[hashString(key) % bends.length];
+  clearTimeout(pitchReset);
+  pitchReset = setTimeout(resetBackgroundPitch, 160);
 }
 
 const INSTRUMENT_KEY = 'typescore-instrument-v1';
@@ -340,6 +344,7 @@ function updateStats() {
 }
 
 function reset(next = false) {
+  chooseBackgroundTrack();
   clearInterval(interval);
   clearFeedback();
   startedAt = 0;
@@ -446,7 +451,10 @@ async function renderAlbums() {
 async function refreshCount() { $('nav-count').textContent = (await loadRuns()).length; }
 function recordStroke(key, wrong = false) {
   if (startedAt) strokes.push({ key, t: Math.round(performance.now() - startedAt), wrong });
-  if (soundEnabled) sound(key, wrong);
+  if (soundEnabled) {
+    warpBackgroundMusic(key, wrong);
+    sound(key, wrong);
+  }
 }
 
 stage.addEventListener('click', () => input.focus());
@@ -522,6 +530,21 @@ $('sound-toggle').onclick = () => {
   $('sound-toggle').setAttribute('aria-pressed', String(soundEnabled));
   $('sound-state').textContent = soundEnabled ? 'ON' : 'OFF';
 };
+$('add-songs').onclick = () => $('song-files').click();
+$('song-files').onchange = event => {
+  const field = event.currentTarget;
+  const songs = [...field.files]
+    .filter(file => /\.mp3$/i.test(file.name))
+    .map(file => [URL.createObjectURL(file), file.name.replace(/\.mp3$/i, '')]);
+  field.value = '';
+  if (songs.length) {
+    backgroundPlaylist.push(...songs);
+    remainingTracks.unshift(...songs);
+  }
+  $('song-status').textContent = songs.length
+    ? `${songs.length} local ${songs.length === 1 ? 'song' : 'songs'} added for this session.`
+    : 'Choose an MP3 file to add a song.';
+};
 $('restart').onclick = () => {
   reset();
   input.focus();
@@ -592,10 +615,9 @@ document.querySelectorAll('.header a[href="#practice"]').forEach(link => {
   });
 });
 window.addEventListener('hashchange', navigate);
-// Browsers that block autoplay allow audio to resume during a user gesture.
-window.addEventListener('click', resumeAudio, { once: true, capture: true });
-window.addEventListener('keydown', resumeAudio, { once: true, capture: true });
-startAmbientMusic();
+// Retry playback during a user gesture if the browser blocked autoplay.
+window.addEventListener('click', startAmbientMusic, { capture: true });
+window.addEventListener('keydown', startAmbientMusic, { capture: true });
 reset();
 if (location.hash === '#discography') navigate();
 else refreshCount();

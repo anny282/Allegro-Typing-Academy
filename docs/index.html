@@ -89,6 +89,10 @@
             <button type="button" id="sound-toggle" aria-pressed="true" class="sound-toggle"><span aria-hidden="true">♫</span> <span>Sound</span><span id="sound-state" aria-hidden="true">ON</span></button>
           </div>
         </div>
+        <p class="music-credit">Music: <a id="music-title"></a> · <a id="music-license"></a> · Live pitch effects</p>
+        <button type="button" id="add-songs" class="text-button">Add MP3 songs</button>
+        <input type="file" id="song-files" accept=".mp3,audio/mpeg" multiple hidden>
+        <span id="song-status" class="music-credit" role="status"></span>
       </section>
 
       <section id="results-view" hidden>
