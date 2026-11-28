@@ -37,15 +37,15 @@ Then open **http://localhost:7070** in Chrome, Edge, Firefox or Safari.
 
 ## 2-minute demo for judges
 
-1. **Click anywhere on the page.** The background music starts (browsers only allow sound after you interact with the page).
-2. **Start typing the prompt.** Each key makes a sound, and the timer starts on your first key.
-   - Keep a streak going and the song's pitch rises and gets brighter.
+1. **Click the typing box and start typing the prompt.** Each key makes a sound, the timer starts, and the background song kicks in and keeps playing.
+   - Every key gives the song a weird little pitch wobble, so you're "playing" the song as you type.
+   - Keep a streak going and the song's pitch slowly rises.
    - Make a typo and the singer's voice cracks (pitch yodel, rasp and stutter).
-   - Stop typing and the music goes muffled and droopy until you continue.
-3. **Finish the prompt or let the timer run out.** You'll see your WPM, accuracy, a fake musicality score and a random genre.
-4. Click **"View discography"**, then **▶ PLAY**. Your round replays with the same keystroke timing *and* the same song effects.
-5. Click **✎** next to a recording to rename it.
-6. Back on the test, try the settings:
+   - Pause, and the song keeps playing at its normal pitch until you type again.
+2. **Finish the prompt or let the timer run out.** You'll see your WPM, accuracy, a fake musicality score and a random genre.
+3. Click **"View discography"**, then **▶ PLAY**. Your round replays with the same keystroke timing *and* the same song effects.
+4. Click **✎** next to a recording to rename it.
+5. Back on the test, try the settings:
    - **INSTRUMENT: Weird** for alien gibberish, boings, bubbles and robot noises. **Classic** for musical notes.
    - **MUSIC: Pop / Quirky / Classic / Mixed** for different background songs. **⏭ Next song** skips.
    - **⇪ Upload script** to type your own text, and **♪ Upload songs** to type over your own music.
@@ -60,7 +60,7 @@ Then open **http://localhost:7070** in Chrome, Edge, Firefox or Safari.
 | **Generated prompts** | A new funny prompt every round, built from a word bank. **LENGTH: Short / Medium / Long** sets about 10 / 25 / 50 words. |
 | **Upload your own script** | Load a `.txt` or `.md` file. It is split into passages that fit the chosen length and played in order, one per round. Curly quotes and dashes are converted so everything can be typed. |
 | **Key sounds** | Every key plays a sound. **Classic:** letters on a musical scale, Space is a drum, Backspace is a sad descending sound, Enter is a gong, typos are a dissonant buzz. **Weird:** synthesized gibberish voices, FM warbles, glitch chatter, boings, bubbles and robot burbles. The same key always makes the same sound, so typing sounds like a made-up language. |
-| **Reactive background music** | 15 built-in songs in Pop, Quirky and Classic styles. During a round, your streak raises the pitch, your speed brightens the tone, pauses make it droop, and typos crack the voice. |
+| **Reactive background music** | 15 built-in songs in Pop, Quirky and Classic styles. The song starts on your first key and keeps playing; typing only changes its pitch. Every key bends it, a streak raises it, and a typo cracks the voice. |
 | **Your own songs** | **♪ Upload songs** adds any audio file (MP3, WAV, M4A…) to *My songs*. Songs are kept in the browser so they survive a refresh and can be replayed. They are never uploaded to a server. |
 | **Musical evaluation** | Results screen with WPM, accuracy, a "musicality" score and a random genre such as *Baroque and Confused*. |
 | **Discography** | Every round is saved. Replay it with the original keystroke timing, the same instrument, and the same song starting from the same spot with the same effects. Rename any recording. |
@@ -145,7 +145,7 @@ In the GitHub repo, go to **Settings → Pages**. Under **Build and deployment**
 
 | Problem | Fix |
 |---|---|
-| No sound | Click the page once (browsers block audio until you interact). Check that **Sound** is **ON** in the app and your device volume is up. |
+| No sound | Start typing; music and sounds begin on your first key (browsers block audio until you interact). Check that **Sound** is **ON** in the app and your device volume is up. |
 | `Address already in use` on start | Something is already using port 7070, maybe an older copy of the server. Stop it, or on macOS/Linux run `kill $(lsof -ti tcp:7070)`. |
 | Recordings missing after switching browser | Online or offline recordings live in that browser's storage. With the Java server, they're in `backend/runs.json`. |
 | A replay says **"NO SONG"** | It used an uploaded song that isn't stored in this browser. The key sounds still replay. |

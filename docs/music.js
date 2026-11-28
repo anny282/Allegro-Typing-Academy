@@ -1,6 +1,7 @@
 /* Background music: built-in tracks plus the user's own uploads, all bent live by typing.
-   The song only plays while you type and pauses a moment after you stop. During a round the
-   streak raises the singer's pitch, speed brightens the tone, and every typo cracks the voice. Recordings store which song played and where,
+   The song starts on your first keystroke and keeps playing through pauses. Typing only changes
+   the pitch: every key gives it a weird little bend, a streak raises it, and a typo cracks the
+   voice. When you stop typing the song drifts back to normal. Recordings store which song played and where,
    so the discography can replay the song with the same effects.
    Uses the shared `audioContext` and `soundEnabled` from app.js. */
 
@@ -97,7 +98,7 @@ const SongLibrary = (() => {
 
 // --- One playing copy of a song plus its effect chain. Live music and replays each get their own. ---
 function createSongPlayer(volume = .35) {
-  let source = null, nodes = null, startedTime = 0, startOffset = 0, keyTimes = [], crackUntil = 0;
+  let source = null, nodes = null, startedTime = 0, startOffset = 0, keyTimes = [], crackUntil = 0, baseCents = 0;
   const rate = cents => Math.pow(2, cents / 1200);
   const curve = new Float32Array(1024);
   for (let i = 0; i < curve.length; i++) { const x = i * 2 / curve.length - 1; curve[i] = 81 * x / (1 + 80 * Math.abs(x)); }
@@ -127,6 +128,7 @@ function createSongPlayer(volume = .35) {
     startedTime = now;
     keyTimes = [];
     crackUntil = 0;
+    baseCents = 0;
   }
 
   function stop(fade = .5) {
@@ -173,30 +175,41 @@ function createSongPlayer(volume = .35) {
     gate.setValueAtTime(1, now + .24);
     nodes.tone.frequency.cancelScheduledValues(now);
     nodes.tone.frequency.setValueAtTime(6000, now);
+    nodes.tone.frequency.setTargetAtTime(12000, now + .25, .08);
+  }
+
+  /** A quick pitch wobble for one keystroke; each key always bends the same way. */
+  function bend(key) {
+    if (!source || performance.now() < crackUntil) return;
+    let h = 0;
+    for (const c of String(key)) h = (h * 31 + c.codePointAt(0)) >>> 0;
+    const cents = [-350, -180, 160, 320, -90, 240][h % 6];
+    const now = audioContext.currentTime, pitch = source.playbackRate;
+    pitch.cancelScheduledValues(now);
+    pitch.setValueAtTime(rate(baseCents + cents), now);
+    pitch.setTargetAtTime(rate(baseCents), now + .05, .07);
   }
 
   function update(streak) {
-    if (!source || performance.now() < crackUntil) return;
-    const now = audioContext.currentTime, t = performance.now();
-    keyTimes = keyTimes.filter(k => t - k < 2000);
-    const idle = keyTimes.length === 0;
-    const speed = Math.min(1, keyTimes.length / 2 / 7); // ~7 keys/sec counts as full speed
-    // Up to +4 semitones for a long streak; sags down when you stop typing.
-    const cents = idle ? -250 : Math.min(streak, 40) * 10;
-    source.playbackRate.setTargetAtTime(rate(cents), now, .25);
-    nodes.tone.frequency.setTargetAtTime(idle ? 450 : 900 + speed * 9000, now, .2);
+    if (!source) return;
+    const t = performance.now();
+    keyTimes = keyTimes.filter(k => t - k < 1500);
+    // Up to +4 semitones for a long streak; back to normal pitch once typing pauses.
+    const target = keyTimes.length ? Math.min(streak, 40) * 10 : 0;
+    if (target === baseCents || t < crackUntil) return;
+    baseCents = target;
+    source.playbackRate.setTargetAtTime(rate(baseCents), audioContext.currentTime, .25);
   }
 
   /** Back to the plain song, for between rounds. */
   function relax() {
     if (!source) return;
-    const now = audioContext.currentTime;
-    source.playbackRate.setTargetAtTime(1, now, .3);
-    nodes.tone.frequency.setTargetAtTime(12000, now, .3);
+    baseCents = 0;
     keyTimes = [];
+    source.playbackRate.setTargetAtTime(1, audioContext.currentTime, .3);
   }
 
-  return { start, stop, position, note, crack, update, relax, get playing() { return !!source; } };
+  return { start, stop, position, note, bend, crack, update, relax, get playing() { return !!source; } };
 }
 
 // --- The live background music: style picker, playlist, uploads, and round effects. ---
@@ -207,8 +220,7 @@ const Music = (() => {
   const $id = id => document.getElementById(id);
   let mySongs = [];        // [{ id, name }] uploads kept in IndexedDB
   let style = 'mixed';
-  const IDLE_MS = 400;     // pause this long after the last keystroke
-  let queue = [], current = null, currentBuffer = null, resumeAt = 0, idleTimer = null;
+  let queue = [], current = null, currentBuffer = null, resumeAt = 0;
   let roundActive = false, roundSong = null, roundStartedAt = 0, ticket = 0;
   try { mySongs = JSON.parse(localStorage.getItem(MY_SONGS_KEY) || '[]').filter(s => s && s.id); } catch {}
   try { style = localStorage.getItem(STYLE_KEY) || 'mixed'; } catch {}
@@ -271,31 +283,33 @@ const Music = (() => {
     selectTrack(queue.shift());
   }
 
-  /** Called on every keystroke: keep the song going, and pause it shortly after typing stops. */
-  function keystroke() {
+  /** Called on every keystroke: start the song if needed (it then keeps playing) and bend its pitch. */
+  function keystroke(key) {
     if (!soundEnabled) return;
     songContext();
     if (!current) next();
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(pause, IDLE_MS);
-    if (player.playing || !currentBuffer) return;
-    player.start(currentBuffer, resumeAt, .08);
-    // Remember where the song came in during this round, so the replay matches.
-    if (roundActive && !roundSong) roundSong = { id: current.id, name: current.title, offset: Math.round(resumeAt * 1000) / 1000, startAt: Math.round(performance.now() - roundStartedAt) };
+    if (!player.playing && currentBuffer) {
+      player.start(currentBuffer, resumeAt, .3);
+      // Remember where the song came in during this round, so the replay matches.
+      if (roundActive && !roundSong) roundSong = { id: current.id, name: current.title, offset: Math.round(resumeAt * 1000) / 1000, startAt: Math.round(performance.now() - roundStartedAt) };
+    }
+    player.bend(key);
   }
+  /** Stop the song (leaving the typing page or turning sound off); it resumes from here later. */
   function pause() {
-    clearTimeout(idleTimer);
     if (!player.playing) return;
     resumeAt = player.position();
-    player.stop(.15);
+    player.stop(.3);
   }
 
   function roundStart() {
     roundActive = true;
     roundSong = null;
     roundStartedAt = performance.now();
+    // A song already playing from the last round carries on; note where this round picks it up.
+    if (player.playing && current) roundSong = { id: current.id, name: current.title, offset: Math.round(player.position() * 1000) / 1000, startAt: 0 };
   }
-  function roundEnd() { roundActive = false; pause(); }
+  function roundEnd() { roundActive = false; player.relax(); }
   function update(streak) { if (roundActive) player.update(streak); }
 
   // Controls

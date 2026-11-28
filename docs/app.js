@@ -340,13 +340,12 @@ function showView(view) {
   if (view === 'discography') renderAlbums();
 }
 
-let playbackToken = 0, replayInterval = null, replayIdle = null;
+let playbackToken = 0, replayInterval = null;
 const replaySong = createSongPlayer();
 function stopPlayback() {
   playbackToken++;
   playbackTimers.forEach(clearTimeout); playbackTimers = [];
   clearInterval(replayInterval); replayInterval = null;
-  clearTimeout(replayIdle);
   replaySong.stop();
   document.querySelectorAll('.play-button').forEach(b => b.textContent = '▶ PLAY');
 }
@@ -366,19 +365,18 @@ async function playRun(run, play) {
   const keys = Array.isArray(run.keystrokes) ? run.keystrokes : [];
   // Re-drive the song effects exactly as typing did: streak raises pitch, typos crack the voice.
   let replayStreak = 0;
-  // Like live typing, the song plays only while keys are coming in and pauses 400 ms after the last one.
-  let songPosition = Number(run.song?.offset) || 0;
+  // Like live typing: the song comes in at the same moment and spot, then keeps playing; keys bend its pitch.
   const songStartsAt = Math.max(0, Number(run.song?.startAt) || 0);
-  const songKey = () => {
-    clearTimeout(replayIdle);
-    if (!replaySong.playing) replaySong.start(buffer, songPosition, .08);
-    replayIdle = setTimeout(() => { songPosition = replaySong.position(); replaySong.stop(.15); }, 400);
-  };
-  if (buffer) replayInterval = setInterval(() => replaySong.update(replayStreak), 100);
+  if (buffer) {
+    playbackTimers.push(setTimeout(() => {
+      replaySong.start(buffer, Number(run.song.offset) || 0, .3);
+      replayInterval = setInterval(() => replaySong.update(replayStreak), 100);
+    }, songStartsAt));
+  }
   keys.forEach(stroke => playbackTimers.push(setTimeout(() => {
     sound(stroke.key, !!stroke.wrong, voice);
     if (!buffer) return;
-    if ((Number(stroke.t) || 0) >= songStartsAt) songKey();
+    replaySong.bend(stroke.key);
     if (stroke.key === 'Backspace' || stroke.key === 'Enter') return;
     if (stroke.wrong) { replayStreak = 0; replaySong.crack(); }
     else { replayStreak++; replaySong.note(); }
@@ -441,7 +439,7 @@ async function refreshCount() { $('nav-count').textContent = (await loadRuns()).
 function recordStroke(key, wrong = false) {
   if (startedAt) strokes.push({ key, t: Math.round(performance.now() - startedAt), wrong });
   if (soundEnabled) {
-    Music.keystroke();
+    Music.keystroke(key);
     sound(key, wrong);
   }
 }
