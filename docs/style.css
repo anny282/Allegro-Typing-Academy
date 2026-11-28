@@ -232,9 +232,9 @@ kbd { padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; color
 .album { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto auto auto; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .album-art { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: repeating-radial-gradient(circle, #492440 0 3px, #31182f 4px 5px); color: var(--pink); font-size: 20px; }
 .album-title { font: 700 25px/1 var(--display); }
-.album-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.album-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .album-title { min-width: 0; overflow-wrap: anywhere; }
-.rename-button { flex: none; width: 28px; height: 28px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font-size: 15px; }
+.rename-button { flex: none; min-height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--muted); font: 11px var(--mono); }
 .rename-button:hover { border-color: var(--line); background: #382239; }
 .rename-input { width: 100%; max-width: 360px; padding: 2px 8px; border: 1px solid var(--pink); border-radius: 6px; background: var(--stage); color: var(--bright); font: 700 22px/1.1 var(--display); }
 .rename-input:focus-visible { outline: 2px solid var(--bright); outline-offset: 2px; }

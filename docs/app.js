@@ -101,6 +101,63 @@ let streak = 0;
 let previousInput = '';
 let soundEnabled = true;
 let feedbackTimer;
+let ambientMusic;
+
+function resumeAudio() {
+  if (soundEnabled && audioContext?.state === 'suspended') {
+    audioContext.resume().catch(error => console.warn('Audio unavailable:', error));
+  }
+}
+
+function startAmbientMusic() {
+  if (!soundEnabled || ambientMusic) return;
+  try {
+    audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = audioContext;
+    resumeAudio();
+    const output = ctx.createGain();
+    output.gain.value = 1;
+    output.connect(ctx.destination);
+    const chords = [[48, 55, 64, 67], [45, 52, 60, 67], [41, 48, 57, 64], [43, 50, 57, 62]];
+    let chordIndex = 0;
+    let nextChordAt = ctx.currentTime;
+    const playChord = () => {
+      const now = ctx.currentTime;
+      nextChordAt = now + 4.2;
+      const chord = chords[chordIndex];
+      chordIndex = (chordIndex + 1) % chords.length;
+      chord.forEach((note, index) => {
+        const voice = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = now + index * .14;
+        voice.frequency.value = 440 * 2 ** ((note - 69) / 12);
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(index === 0 ? .036 : .023, start + 1.25);
+        gain.gain.linearRampToValueAtTime(0, start + 5.4);
+        voice.connect(gain);
+        gain.connect(output);
+        voice.onended = () => gain.disconnect();
+        voice.start(start);
+        voice.stop(start + 5.4);
+      });
+    };
+    playChord();
+    ambientMusic = { output, timer: setInterval(() => {
+      if (ctx.state === 'running' && ctx.currentTime >= nextChordAt) playChord();
+    }, 200) };
+  } catch (error) { console.warn('Background music unavailable:', error); }
+}
+
+function stopAmbientMusic() {
+  if (!ambientMusic) return;
+  const { output, timer } = ambientMusic;
+  clearInterval(timer);
+  ambientMusic = null;
+  const now = audioContext.currentTime;
+  output.gain.setValueAtTime(1, now);
+  output.gain.linearRampToValueAtTime(0, now + .25);
+  setTimeout(() => output.disconnect(), 300);
+}
 
 const INSTRUMENT_KEY = 'typescore-instrument-v1';
 let instrument = 'weird';
@@ -139,9 +196,9 @@ function weirdSound(key, wrong) {
     // Ring-modulated "quack": a buzzy tone chopped by a fast oscillator through a sweeping filter.
     const length = .3, src = osc('sawtooth', between(80, 140)), ring = ctx.createGain(), filter = ctx.createBiquadFilter();
     ring.gain.value = 0; filter.type = 'bandpass'; filter.Q.value = 4;
-    filter.frequency.setValueAtTime(1400, now); filter.frequency.exponentialRampToValueAtTime(250, now + length);
+    filter.frequency.setValueAtTime(1400, now); filter.frequency.exponentialRampToValueAtTime(410, now + length);
     const mod = lfo(between(30, 55), 1, ring.gain);
-    src.connect(ring); ring.connect(filter); filter.connect(envelope(.35, length));
+    src.connect(ring); ring.connect(filter); filter.connect(envelope(.18, length));
     run([src, mod], length);
   } else if (key === ' ') {
     // Deep wobbly bloop.
@@ -174,9 +231,9 @@ function weirdSound(key, wrong) {
       // Gibberish alien syllable: a buzzy voice gliding between two vowel shapes.
       const vowels = [[800, 1150], [400, 1600], [350, 2300], [450, 800], [325, 700], [600, 1900]];
       const from = vowels[Math.floor(rand() * vowels.length)], to = vowels[Math.floor(rand() * vowels.length)];
-      const length = between(.16, .28), f0 = between(90, 260), src = osc('sawtooth', f0);
+      const length = between(.12, .20), f0 = between(180, 340), src = osc('sawtooth', f0);
       src.frequency.exponentialRampToValueAtTime(f0 * between(.7, 1.4), now + length);
-      const out = envelope(.5, length, .02);
+      const out = envelope(.24, length, .02);
       from.forEach((freq, i) => {
         const filter = ctx.createBiquadFilter(); filter.type = 'bandpass'; filter.Q.value = 9;
         filter.frequency.setValueAtTime(freq, now); filter.frequency.exponentialRampToValueAtTime(to[i], now + length);
@@ -187,13 +244,13 @@ function weirdSound(key, wrong) {
       // Metallic FM warble with an odd carrier/modulator ratio.
       const length = between(.18, .32), fc = between(180, 800), carrier = osc('sine', fc);
       const mod = osc('sine', fc * [1.41, 2.73, .53, 3.7][Math.floor(rand() * 4)]), index = ctx.createGain();
-      index.gain.setValueAtTime(fc * between(2, 6), now); index.gain.exponentialRampToValueAtTime(1, now + length);
+      index.gain.setValueAtTime(fc * between(.7, 1.8), now); index.gain.exponentialRampToValueAtTime(1, now + length);
       mod.connect(index); index.connect(carrier.frequency); carrier.connect(envelope(.12, length));
       run([carrier, mod], length);
     } else if (kind === 2) {
       // Glitchy computer chatter: random pitch steps.
-      const steps = 4 + Math.floor(rand() * 4), stepLength = .028, o = osc('square', 400);
-      for (let i = 0; i < steps; i++) o.frequency.setValueAtTime(between(200, 2400), now + i * stepLength);
+      const steps = 4 + Math.floor(rand() * 3), stepLength = .022, o = osc('triangle', 400);
+      for (let i = 0; i < steps; i++) o.frequency.setValueAtTime(between(350, 1250), now + i * stepLength);
       const filter = ctx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = 300;
       o.connect(filter); filter.connect(envelope(.05, steps * stepLength, .002));
       run([o], steps * stepLength);
@@ -218,7 +275,7 @@ function weirdSound(key, wrong) {
       const length = between(.15, .25), src = osc('square', between(110, 320)), ring = ctx.createGain(), filter = ctx.createBiquadFilter();
       ring.gain.value = 0; filter.type = 'lowpass'; filter.frequency.value = 2200;
       const mod = lfo(between(50, 420), 1, ring.gain);
-      src.connect(ring); ring.connect(filter); filter.connect(envelope(.12, length));
+      src.connect(ring); ring.connect(filter); filter.connect(envelope(.06, length));
       run([src, mod], length);
     }
   }
@@ -346,7 +403,7 @@ function albumDate(run) {
 function albumTitle(run, date) {
   const row = document.createElement('div'); row.className = 'album-title-row';
   const title = document.createElement('div'); title.className = 'album-title';
-  const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'rename-button'; edit.textContent = '✎';
+  const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'rename-button'; edit.textContent = 'Rename';
   const show = () => {
     const name = run.title || run.genre || 'Untitled composition';
     title.textContent = name;
@@ -362,21 +419,21 @@ function albumTitle(run, date) {
     field.setAttribute('aria-label', 'Recording name');
     row.replaceChildren(field); field.focus(); field.select();
     let done = false;
-    const finish = async save => {
+    const finish = async (save, restoreFocus = true) => {
       if (done) return; done = true;
       const value = field.value.trim();
       if (save && value !== title.textContent) {
         field.disabled = true;
         try { run.title = (await renameRun(run, value)).title || null; }
-        catch (error) { console.error('Could not rename recording', error); show(); date.textContent = 'RENAME FAILED · ' + albumDate(run); edit.focus(); return; }
+        catch (error) { console.error('Could not rename recording', error); show(); date.textContent = 'RENAME FAILED · ' + albumDate(run); if (restoreFocus) edit.focus(); return; }
       }
-      show(); edit.focus();
+      show(); if (restoreFocus) edit.focus();
     };
     field.addEventListener('keydown', event => {
       if (event.key === 'Enter') { event.preventDefault(); finish(true); }
       else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
     });
-    field.addEventListener('blur', () => finish(true));
+    field.addEventListener('blur', () => finish(true, false));
   };
   show();
   return row;
@@ -460,6 +517,8 @@ document.querySelectorAll('[data-instrument]').forEach(button => {
 });
 $('sound-toggle').onclick = () => {
   soundEnabled = !soundEnabled;
+  if (!soundEnabled) stopAmbientMusic();
+  else startAmbientMusic();
   $('sound-toggle').setAttribute('aria-pressed', String(soundEnabled));
   $('sound-state').textContent = soundEnabled ? 'ON' : 'OFF';
 };
@@ -533,6 +592,10 @@ document.querySelectorAll('.header a[href="#practice"]').forEach(link => {
   });
 });
 window.addEventListener('hashchange', navigate);
+// Browsers that block autoplay allow audio to resume during a user gesture.
+window.addEventListener('click', resumeAudio, { once: true, capture: true });
+window.addEventListener('keydown', resumeAudio, { once: true, capture: true });
+startAmbientMusic();
 reset();
 if (location.hash === '#discography') navigate();
 else refreshCount();
