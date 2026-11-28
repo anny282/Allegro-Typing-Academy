@@ -101,69 +101,6 @@ let streak = 0;
 let previousInput = '';
 let soundEnabled = true;
 let feedbackTimer;
-const backgroundPlaylist = [
-  ['ave-maria.mp3', 'Ave Maria (Franz Schubert), sung by Dorothea Fayne with Uwe Streibel on piano',
-    'https://commons.wikimedia.org/wiki/File:Franz_Schubert_-_Ellens_dritter_Gesang.oga', 'CC BY 3.0',
-    'https://creativecommons.org/licenses/by/3.0/'],
-  ['downhearted-blues.mp3', 'Downhearted Blues, sung by Bessie Smith',
-    'https://commons.wikimedia.org/wiki/File:Bessie_Smith_-_Downhearted_Blues_(1923).ogg', 'Public domain',
-    'https://creativecommons.org/publicdomain/mark/1.0/']
-];
-const backgroundTrack = new Audio();
-backgroundTrack.loop = true;
-backgroundTrack.volume = .12;
-backgroundTrack.preservesPitch = false;
-backgroundTrack.webkitPreservesPitch = false;
-let pitchReset;
-let typingIdleTimer;
-let remainingTracks = [];
-let currentTrack;
-
-function chooseBackgroundTrack() {
-  if (!remainingTracks.length) remainingTracks = [...backgroundPlaylist];
-  const choices = remainingTracks.filter(track => track !== currentTrack);
-  currentTrack = pick(choices);
-  remainingTracks.splice(remainingTracks.indexOf(currentTrack), 1);
-  const [file, title, source, license, licenseUrl] = currentTrack;
-
-  stopAmbientMusic();
-  backgroundTrack.src = file;
-  $('music-title').textContent = title;
-  if (source) $('music-title').href = source;
-  else $('music-title').removeAttribute('href');
-  $('music-license').textContent = license || 'Local file';
-  if (licenseUrl) $('music-license').href = licenseUrl;
-  else $('music-license').removeAttribute('href');
-}
-
-function startAmbientMusic() {
-  if (!soundEnabled || !backgroundTrack.paused) return;
-  backgroundTrack.play().catch(error => {
-    if (error.name !== 'NotAllowedError' && error.name !== 'AbortError') {
-      console.warn('Background music unavailable:', error);
-    }
-  });
-}
-
-function resetBackgroundPitch() {
-  clearTimeout(pitchReset);
-  backgroundTrack.playbackRate = 1;
-}
-
-function stopAmbientMusic() {
-  clearTimeout(typingIdleTimer);
-  backgroundTrack.pause();
-  resetBackgroundPitch();
-}
-
-function warpBackgroundMusic(key, wrong) {
-  if (backgroundTrack.paused) return;
-  const bends = [.84, .94, 1.09, 1.19];
-  backgroundTrack.playbackRate = wrong ? .72 : bends[hashString(key) % bends.length];
-  clearTimeout(pitchReset);
-  pitchReset = setTimeout(resetBackgroundPitch, 160);
-}
-
 const INSTRUMENT_KEY = 'typescore-instrument-v1';
 let instrument = 'weird';
 try { if (localStorage.getItem(INSTRUMENT_KEY) === 'classic') instrument = 'classic'; } catch {}
@@ -341,12 +278,14 @@ function updateStats() {
   $('combo').innerHTML = `${streak}<small>×</small>`;
   $('time-fill').style.transform = `scaleX(${remaining / duration})`;
   $('time-fill').classList.toggle('low-time', left <= 5);
+  Music.update(streak);
   if (startedAt && remaining === 0) finish();
 }
 
 function reset(next = false) {
-  chooseBackgroundTrack();
   clearInterval(interval);
+  Music.roundEnd();
+  if (next) Music.next();
   clearFeedback();
   startedAt = 0;
   strokes = [];
@@ -368,15 +307,16 @@ function reset(next = false) {
 }
 
 async function finish() {
-  if (finished || !startedAt) return; finished = true; clearInterval(interval); $('typing-input').disabled = true;
+  if (finished || !startedAt) return; finished = true; clearInterval(interval); Music.roundEnd(); $('typing-input').disabled = true;
   const m = metrics(), musicality = Math.floor(Math.random()*10)+1, genre = genres[Math.floor(Math.random()*genres.length)];
+  const song = Music.roundSong ? { ...Music.roundSong, length: Math.round(performance.now() - startedAt) } : null;
   $('result-wpm').textContent = m.wpm; $('result-accuracy').textContent = `${m.accuracy}%`; $('result-musicality').textContent = `${musicality}/10`; $('result-genre').textContent = genre;
   const recording = strokes;
   $('result-caption').textContent = 'Saving your recording…';
   showView('results');
   $('results-heading').focus();
   try {
-    await saveRun({ prompt, wpm: m.wpm, accuracy: m.accuracy, musicality, genre, instrument, keystrokes: recording });
+    await saveRun({ prompt, wpm: m.wpm, accuracy: m.accuracy, musicality, genre, instrument, song, keystrokes: recording });
     if (strokes === recording) $('result-caption').textContent = 'Your recording is ready in the discography.';
     if ($('discography-view').hidden) await refreshCount();
     else await renderAlbums();
@@ -386,7 +326,6 @@ async function finish() {
   }
 }
 function showView(view) {
-  if (view !== 'practice') stopAmbientMusic();
   for (const name of ['practice', 'results', 'discography']) {
     $(name + '-view').hidden = name !== view;
   }
@@ -397,15 +336,59 @@ function showView(view) {
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  if (view === 'discography') renderAlbums();
+  if (view === 'discography') { Music.pause(); renderAlbums(); }
+  else resumeMusic();
 }
 
-function stopPlayback() { playbackTimers.forEach(clearTimeout); playbackTimers = []; document.querySelectorAll('.play-button').forEach(b => b.textContent = '▶ PLAY'); }
+let playbackToken = 0, replayInterval = null;
+const replaySong = createSongPlayer();
+function stopPlayback() {
+  playbackToken++;
+  playbackTimers.forEach(clearTimeout); playbackTimers = [];
+  clearInterval(replayInterval); replayInterval = null;
+  replaySong.stop();
+  document.querySelectorAll('.play-button').forEach(b => b.textContent = '▶ PLAY');
+}
+async function playRun(run, play) {
+  if (play.textContent !== '▶ PLAY') { stopPlayback(); return; }
+  stopPlayback();
+  const token = playbackToken;
+  try { audioContext ||= new (window.AudioContext || window.webkitAudioContext)(); if (audioContext.state === 'suspended') audioContext.resume(); } catch (error) { console.warn('Audio unavailable:', error); }
+  let buffer = null;
+  if (run.song?.id) {
+    play.textContent = '… LOADING';
+    try { buffer = await SongLibrary.load(run.song.id); } catch (error) { console.warn('Could not load song for replay:', error); }
+    if (token !== playbackToken) return;
+  }
+  play.textContent = run.song?.id && !buffer ? '■ STOP · NO SONG' : '■ STOP';
+  const voice = run.instrument === 'weird' ? 'weird' : 'classic';
+  const keys = Array.isArray(run.keystrokes) ? run.keystrokes : [];
+  // Re-drive the song effects exactly as typing did: streak raises pitch, typos crack the voice.
+  let replayStreak = 0;
+  if (buffer) {
+    const begin = () => {
+      replaySong.start(buffer, Number(run.song.offset) || 0);
+      replayInterval = setInterval(() => replaySong.update(replayStreak), 100);
+    };
+    const delay = Math.max(0, Number(run.song.startAt) || 0);
+    if (delay) playbackTimers.push(setTimeout(begin, delay)); else begin();
+  }
+  keys.forEach(stroke => playbackTimers.push(setTimeout(() => {
+    sound(stroke.key, !!stroke.wrong, voice);
+    if (!buffer || stroke.key === 'Backspace' || stroke.key === 'Enter') return;
+    if (stroke.wrong) { replayStreak = 0; replaySong.crack(); }
+    else { replayStreak++; replaySong.note(); }
+  }, Math.max(0, Number(stroke.t) || 0))));
+  const last = keys.length ? Math.max(...keys.map(k => Number(k.t) || 0)) : 0;
+  const end = Math.max(last + 900, buffer ? Number(run.song.length) || 0 : 0);
+  playbackTimers.push(setTimeout(stopPlayback, end));
+}
 function albumDate(run) {
   const parsed = new Date(run.createdAt);
   const when = Number.isNaN(parsed.getTime()) ? 'DATE UNKNOWN' : parsed.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}).toUpperCase();
   // Once renamed, keep the generated genre visible next to the date.
-  return run.title && run.genre ? `${run.genre.toUpperCase()} · ${when}` : when;
+  const parts = [run.title && run.genre ? run.genre.toUpperCase() : '', when, run.song?.name ? `♪ ${run.song.name.toUpperCase()}` : ''];
+  return parts.filter(Boolean).join(' · ');
 }
 function albumTitle(run, date) {
   const row = document.createElement('div'); row.className = 'album-title-row';
@@ -448,16 +431,12 @@ function albumTitle(run, date) {
 async function renderAlbums() {
   stopPlayback(); const runs = await loadRuns(); $('nav-count').textContent = runs.length; $('recording-count').textContent = `${runs.length} ${runs.length === 1 ? 'RECORD' : 'RECORDS'}`; const albums = $('albums'); albums.replaceChildren();
   if (!runs.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Your first recording is waiting to be made.'; albums.append(empty); return; }
-  runs.forEach((run, index) => { const row = document.createElement('article'); row.className = 'album'; const art = document.createElement('div'); art.className = 'album-art'; art.textContent = '♫'; const info = document.createElement('div'); const date = document.createElement('div'); date.className = 'album-date'; info.append(albumTitle(run, date), date); const speed = document.createElement('div'); speed.className = 'album-metric'; speed.textContent = `${run.wpm} WPM`; const accuracy = document.createElement('div'); accuracy.className = 'album-metric'; accuracy.textContent = `${run.accuracy}% ACCURACY`; const play = document.createElement('button'); play.className = 'play-button'; play.textContent = '▶ PLAY'; play.setAttribute('aria-label', `Play ${run.title || run.genre || 'recording'} ${index + 1}`); play.onclick = () => { if (play.textContent === '■ STOP') { stopPlayback(); return; } stopPlayback(); try { audioContext ||= new (window.AudioContext || window.webkitAudioContext)(); if (audioContext.state === 'suspended') audioContext.resume(); } catch (error) { console.warn('Audio unavailable:', error); } play.textContent = '■ STOP'; const keys = Array.isArray(run.keystrokes) ? run.keystrokes : []; keys.forEach(stroke => playbackTimers.push(setTimeout(() => sound(stroke.key, !!stroke.wrong, run.instrument === 'weird' ? 'weird' : 'classic'), Math.max(0, Number(stroke.t) || 0)))); const end = keys.length ? Math.max(...keys.map(k => Number(k.t) || 0)) + 900 : 900; playbackTimers.push(setTimeout(stopPlayback,end)); }; row.append(art,info,speed,accuracy,play); albums.append(row); });
+  runs.forEach((run, index) => { const row = document.createElement('article'); row.className = 'album'; const art = document.createElement('div'); art.className = 'album-art'; art.textContent = '♫'; const info = document.createElement('div'); const date = document.createElement('div'); date.className = 'album-date'; info.append(albumTitle(run, date), date); const speed = document.createElement('div'); speed.className = 'album-metric'; speed.textContent = `${run.wpm} WPM`; const accuracy = document.createElement('div'); accuracy.className = 'album-metric'; accuracy.textContent = `${run.accuracy}% ACCURACY`; const play = document.createElement('button'); play.className = 'play-button'; play.textContent = '▶ PLAY'; play.setAttribute('aria-label', `Play ${run.title || run.genre || 'recording'} ${index + 1}`); play.onclick = () => playRun(run, play); row.append(art,info,speed,accuracy,play); albums.append(row); });
 }
 async function refreshCount() { $('nav-count').textContent = (await loadRuns()).length; }
 function recordStroke(key, wrong = false) {
   if (startedAt) strokes.push({ key, t: Math.round(performance.now() - startedAt), wrong });
   if (soundEnabled) {
-    startAmbientMusic();
-    clearTimeout(typingIdleTimer);
-    typingIdleTimer = setTimeout(stopAmbientMusic, 400);
-    warpBackgroundMusic(key, wrong);
     sound(key, wrong);
   }
 }
@@ -490,6 +469,7 @@ input.addEventListener('input', event => {
       startedAt = performance.now();
       $('status').textContent = 'RECORDING';
       interval = setInterval(updateStats, 100);
+      Music.roundStart();
     }
 
     let missed = false;
@@ -499,9 +479,11 @@ input.addEventListener('input', event => {
       if (wrong) {
         mistakes++;
         streak = 0;
+        Music.crack();
         missed = true;
       } else {
         streak++;
+        Music.note();
       }
       recordStroke(value[index], wrong);
     }
@@ -530,24 +512,10 @@ document.querySelectorAll('[data-instrument]').forEach(button => {
 });
 $('sound-toggle').onclick = () => {
   soundEnabled = !soundEnabled;
-  if (!soundEnabled) stopAmbientMusic();
+  if (!soundEnabled) Music.pause();
+  else resumeMusic();
   $('sound-toggle').setAttribute('aria-pressed', String(soundEnabled));
   $('sound-state').textContent = soundEnabled ? 'ON' : 'OFF';
-};
-$('add-songs').onclick = () => $('song-files').click();
-$('song-files').onchange = event => {
-  const field = event.currentTarget;
-  const songs = [...field.files]
-    .filter(file => /\.mp3$/i.test(file.name))
-    .map(file => [URL.createObjectURL(file), file.name.replace(/\.mp3$/i, '')]);
-  field.value = '';
-  if (songs.length) {
-    backgroundPlaylist.push(...songs);
-    remainingTracks.unshift(...songs);
-  }
-  $('song-status').textContent = songs.length
-    ? `${songs.length} local ${songs.length === 1 ? 'song' : 'songs'} added for this session.`
-    : 'Choose an MP3 file to add a song.';
 };
 $('restart').onclick = () => {
   reset();
@@ -619,6 +587,10 @@ document.querySelectorAll('.header a[href="#practice"]').forEach(link => {
   });
 });
 window.addEventListener('hashchange', navigate);
+// Retry playback during a user gesture if the browser blocked autoplay.
+function resumeMusic() { if ($('discography-view').hidden) Music.play(); }
+window.addEventListener('click', resumeMusic, { capture: true });
+window.addEventListener('keydown', resumeMusic, { capture: true });
 reset();
 if (location.hash === '#discography') navigate();
 else refreshCount();

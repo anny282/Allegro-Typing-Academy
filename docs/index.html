@@ -89,10 +89,26 @@
             <button type="button" id="sound-toggle" aria-pressed="true" class="sound-toggle"><span aria-hidden="true">♫</span> <span>Sound</span><span id="sound-state" aria-hidden="true">ON</span></button>
           </div>
         </div>
-        <p class="music-credit">Music: <a id="music-title"></a> · <a id="music-license"></a> · Live pitch effects</p>
-        <button type="button" id="add-songs" class="text-button">Add MP3 songs</button>
-        <input type="file" id="song-files" accept=".mp3,audio/mpeg" multiple hidden>
-        <span id="song-status" class="music-credit" role="status"></span>
+        <div class="music-panel">
+          <div class="music-controls">
+            <div class="setting">
+              <span class="setting-label">MUSIC</span>
+              <div class="duration" role="group" aria-label="Music style">
+                <button type="button" data-style="mixed" aria-pressed="true">Mixed</button>
+                <button type="button" data-style="pop" aria-pressed="false">Pop</button>
+                <button type="button" data-style="quirky" aria-pressed="false">Quirky</button>
+                <button type="button" data-style="classic" aria-pressed="false">Classic</button>
+                <button type="button" data-style="mine" aria-pressed="false">My songs</button>
+              </div>
+            </div>
+            <button type="button" id="next-song" class="text-button"><span aria-hidden="true">⏭</span> Next song</button>
+            <button type="button" id="upload-song" class="text-button"><span aria-hidden="true">♪</span> Upload songs</button>
+            <input type="file" id="song-file" accept="audio/*" multiple hidden>
+            <button type="button" id="remove-song" class="text-button" hidden><span aria-hidden="true">✕</span> Remove from My songs</button>
+          </div>
+          <p class="music-credit">Now playing: <a id="music-title" target="_blank" rel="noopener">—</a> · <a id="music-license" target="_blank" rel="noopener"></a> · Your typing bends the song: streaks raise the pitch, typos crack the voice.</p>
+          <p id="song-status" class="music-credit" role="status"></p>
+        </div>
       </section>
 
       <section id="results-view" hidden>
@@ -127,6 +143,7 @@
     </main>
   </div>
   <script src="discography.js"></script>
+  <script src="music.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

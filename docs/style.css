@@ -218,7 +218,12 @@ kbd { padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; color
 }
 .sound-toggle span:first-child, .sound-toggle[aria-pressed="true"] #sound-state { color: var(--pink); }
 #sound-state { display: inline-block; min-width: 3ch; }
-.music-credit { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+.music-panel { margin-top: 16px; padding: 16px 28px; border: 1px solid var(--line); border-radius: 14px; }
+.music-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.music-controls .duration { flex-wrap: wrap; }
+.duration button:disabled { opacity: .4; cursor: not-allowed; }
+.music-credit { margin: 12px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.music-credit:empty { display: none; }
 .music-credit a { color: inherit; text-decoration: underline; }
 
 .result-card { max-width: 780px; padding: 28px; }
@@ -257,6 +262,8 @@ kbd { padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; color
   h1 { font-size: clamp(43px, 10vw, 72px); }
   .record { right: -80px; width: 240px; opacity: .35; }
   .workspace-top, .workspace-bottom { padding: 16px; }
+  .music-panel { padding: 16px; }
+  .music-controls .setting { flex-direction: column; align-items: flex-start; gap: 4px; }
   .settings { flex-direction: column; align-items: flex-end; gap: 10px; }
   .setting { flex-direction: column; align-items: flex-end; gap: 4px; }
   .stat { padding: 12px 9px; }
