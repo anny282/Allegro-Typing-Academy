@@ -115,6 +115,7 @@ backgroundTrack.volume = .12;
 backgroundTrack.preservesPitch = false;
 backgroundTrack.webkitPreservesPitch = false;
 let pitchReset;
+let typingIdleTimer;
 let remainingTracks = [];
 let currentTrack;
 
@@ -133,7 +134,6 @@ function chooseBackgroundTrack() {
   $('music-license').textContent = license || 'Local file';
   if (licenseUrl) $('music-license').href = licenseUrl;
   else $('music-license').removeAttribute('href');
-  startAmbientMusic();
 }
 
 function startAmbientMusic() {
@@ -151,6 +151,7 @@ function resetBackgroundPitch() {
 }
 
 function stopAmbientMusic() {
+  clearTimeout(typingIdleTimer);
   backgroundTrack.pause();
   resetBackgroundPitch();
 }
@@ -385,6 +386,7 @@ async function finish() {
   }
 }
 function showView(view) {
+  if (view !== 'practice') stopAmbientMusic();
   for (const name of ['practice', 'results', 'discography']) {
     $(name + '-view').hidden = name !== view;
   }
@@ -452,6 +454,9 @@ async function refreshCount() { $('nav-count').textContent = (await loadRuns()).
 function recordStroke(key, wrong = false) {
   if (startedAt) strokes.push({ key, t: Math.round(performance.now() - startedAt), wrong });
   if (soundEnabled) {
+    startAmbientMusic();
+    clearTimeout(typingIdleTimer);
+    typingIdleTimer = setTimeout(stopAmbientMusic, 400);
     warpBackgroundMusic(key, wrong);
     sound(key, wrong);
   }
@@ -526,7 +531,6 @@ document.querySelectorAll('[data-instrument]').forEach(button => {
 $('sound-toggle').onclick = () => {
   soundEnabled = !soundEnabled;
   if (!soundEnabled) stopAmbientMusic();
-  else startAmbientMusic();
   $('sound-toggle').setAttribute('aria-pressed', String(soundEnabled));
   $('sound-state').textContent = soundEnabled ? 'ON' : 'OFF';
 };
@@ -615,9 +619,6 @@ document.querySelectorAll('.header a[href="#practice"]').forEach(link => {
   });
 });
 window.addEventListener('hashchange', navigate);
-// Retry playback during a user gesture if the browser blocked autoplay.
-window.addEventListener('click', startAmbientMusic, { capture: true });
-window.addEventListener('keydown', startAmbientMusic, { capture: true });
 reset();
 if (location.hash === '#discography') navigate();
 else refreshCount();
