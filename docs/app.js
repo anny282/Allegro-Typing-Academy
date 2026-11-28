@@ -336,16 +336,17 @@ function showView(view) {
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  if (view === 'discography') { Music.pause(); renderAlbums(); }
-  else resumeMusic();
+  if (view !== 'practice') Music.pause();
+  if (view === 'discography') renderAlbums();
 }
 
-let playbackToken = 0, replayInterval = null;
+let playbackToken = 0, replayInterval = null, replayIdle = null;
 const replaySong = createSongPlayer();
 function stopPlayback() {
   playbackToken++;
   playbackTimers.forEach(clearTimeout); playbackTimers = [];
   clearInterval(replayInterval); replayInterval = null;
+  clearTimeout(replayIdle);
   replaySong.stop();
   document.querySelectorAll('.play-button').forEach(b => b.textContent = '▶ PLAY');
 }
@@ -365,22 +366,25 @@ async function playRun(run, play) {
   const keys = Array.isArray(run.keystrokes) ? run.keystrokes : [];
   // Re-drive the song effects exactly as typing did: streak raises pitch, typos crack the voice.
   let replayStreak = 0;
-  if (buffer) {
-    const begin = () => {
-      replaySong.start(buffer, Number(run.song.offset) || 0);
-      replayInterval = setInterval(() => replaySong.update(replayStreak), 100);
-    };
-    const delay = Math.max(0, Number(run.song.startAt) || 0);
-    if (delay) playbackTimers.push(setTimeout(begin, delay)); else begin();
-  }
+  // Like live typing, the song plays only while keys are coming in and pauses 400 ms after the last one.
+  let songPosition = Number(run.song?.offset) || 0;
+  const songStartsAt = Math.max(0, Number(run.song?.startAt) || 0);
+  const songKey = () => {
+    clearTimeout(replayIdle);
+    if (!replaySong.playing) replaySong.start(buffer, songPosition, .08);
+    replayIdle = setTimeout(() => { songPosition = replaySong.position(); replaySong.stop(.15); }, 400);
+  };
+  if (buffer) replayInterval = setInterval(() => replaySong.update(replayStreak), 100);
   keys.forEach(stroke => playbackTimers.push(setTimeout(() => {
     sound(stroke.key, !!stroke.wrong, voice);
-    if (!buffer || stroke.key === 'Backspace' || stroke.key === 'Enter') return;
+    if (!buffer) return;
+    if ((Number(stroke.t) || 0) >= songStartsAt) songKey();
+    if (stroke.key === 'Backspace' || stroke.key === 'Enter') return;
     if (stroke.wrong) { replayStreak = 0; replaySong.crack(); }
     else { replayStreak++; replaySong.note(); }
   }, Math.max(0, Number(stroke.t) || 0))));
   const last = keys.length ? Math.max(...keys.map(k => Number(k.t) || 0)) : 0;
-  const end = Math.max(last + 900, buffer ? Number(run.song.length) || 0 : 0);
+  const end = last + 900;
   playbackTimers.push(setTimeout(stopPlayback, end));
 }
 function albumDate(run) {
@@ -437,6 +441,7 @@ async function refreshCount() { $('nav-count').textContent = (await loadRuns()).
 function recordStroke(key, wrong = false) {
   if (startedAt) strokes.push({ key, t: Math.round(performance.now() - startedAt), wrong });
   if (soundEnabled) {
+    Music.keystroke();
     sound(key, wrong);
   }
 }
@@ -513,7 +518,6 @@ document.querySelectorAll('[data-instrument]').forEach(button => {
 $('sound-toggle').onclick = () => {
   soundEnabled = !soundEnabled;
   if (!soundEnabled) Music.pause();
-  else resumeMusic();
   $('sound-toggle').setAttribute('aria-pressed', String(soundEnabled));
   $('sound-state').textContent = soundEnabled ? 'ON' : 'OFF';
 };
@@ -588,9 +592,6 @@ document.querySelectorAll('.header a[href="#practice"]').forEach(link => {
 });
 window.addEventListener('hashchange', navigate);
 // Retry playback during a user gesture if the browser blocked autoplay.
-function resumeMusic() { if ($('discography-view').hidden) Music.play(); }
-window.addEventListener('click', resumeMusic, { capture: true });
-window.addEventListener('keydown', resumeMusic, { capture: true });
 reset();
 if (location.hash === '#discography') navigate();
 else refreshCount();

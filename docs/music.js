@@ -1,6 +1,6 @@
 /* Background music: built-in tracks plus the user's own uploads, all bent live by typing.
-   During a round the streak raises the singer's pitch, speed brightens the tone, pauses make it
-   droop, and every typo makes the voice crack. Recordings store which song played and where,
+   The song only plays while you type and pauses a moment after you stop. During a round the
+   streak raises the singer's pitch, speed brightens the tone, and every typo cracks the voice. Recordings store which song played and where,
    so the discography can replay the song with the same effects.
    Uses the shared `audioContext` and `soundEnabled` from app.js. */
 
@@ -102,7 +102,7 @@ function createSongPlayer(volume = .35) {
   const curve = new Float32Array(1024);
   for (let i = 0; i < curve.length; i++) { const x = i * 2 / curve.length - 1; curve[i] = 81 * x / (1 + 80 * Math.abs(x)); }
 
-  function start(buffer, offset = 0) {
+  function start(buffer, offset = 0, fadeIn = .4) {
     stop();
     const ac = songContext(), now = ac.currentTime;
     source = ac.createBufferSource();
@@ -118,7 +118,7 @@ function createSongPlayer(volume = .35) {
     tone.type = 'lowpass';
     tone.frequency.value = 12000;
     master.gain.setValueAtTime(.0001, now);
-    master.gain.exponentialRampToValueAtTime(volume, now + .4);
+    master.gain.exponentialRampToValueAtTime(volume, now + fadeIn);
     source.connect(dry); source.connect(shaper); shaper.connect(wet);
     dry.connect(tone); wet.connect(tone); tone.connect(gate); gate.connect(master); master.connect(ac.destination);
     nodes = { dry, wet, tone, gate, master };
@@ -129,13 +129,13 @@ function createSongPlayer(volume = .35) {
     crackUntil = 0;
   }
 
-  function stop() {
+  function stop(fade = .5) {
     if (!source) return;
     const now = audioContext.currentTime, gain = nodes.master.gain;
     gain.cancelScheduledValues(now);
     gain.setValueAtTime(Math.max(gain.value, .0001), now);
-    gain.exponentialRampToValueAtTime(.0001, now + .5);
-    source.stop(now + .55);
+    gain.exponentialRampToValueAtTime(.0001, now + fade);
+    source.stop(now + fade + .05);
     source = null;
     nodes = null;
   }
@@ -207,7 +207,9 @@ const Music = (() => {
   const $id = id => document.getElementById(id);
   let mySongs = [];        // [{ id, name }] uploads kept in IndexedDB
   let style = 'mixed';
-  let queue = [], current = null, wanted = false, roundActive = false, roundSong = null, roundStartedAt = 0, ticket = 0;
+  const IDLE_MS = 400;     // pause this long after the last keystroke
+  let queue = [], current = null, currentBuffer = null, resumeAt = 0, idleTimer = null;
+  let roundActive = false, roundSong = null, roundStartedAt = 0, ticket = 0;
   try { mySongs = JSON.parse(localStorage.getItem(MY_SONGS_KEY) || '[]').filter(s => s && s.id); } catch {}
   try { style = localStorage.getItem(STYLE_KEY) || 'mixed'; } catch {}
   // Carry over a song uploaded before the playlist existed.
@@ -240,22 +242,21 @@ const Music = (() => {
   }
   function status(text) { $id('song-status').textContent = text; }
 
-  async function playTrack(track) {
+  /** Make a track current and load it in the background, so it starts instantly on the next key. */
+  async function selectTrack(track) {
+    pause();
     current = track;
+    currentBuffer = null;
+    resumeAt = 0;
     showTrack();
     const mine = ++ticket;
-    player.stop();
-    if (!wanted || !soundEnabled) return;
     try {
       const buffer = await SongLibrary.load(track.id);
-      if (mine !== ticket || !wanted || !soundEnabled) return;
+      if (mine !== ticket) return;
       if (!buffer) { status(`“${track.title}” is not available in this browser.`); return; }
-      player.start(buffer, 0);
-      if (!roundActive) player.relax();
-      // The song finished loading after the round began: note when it came in, for replays.
-      else if (!roundSong) roundSong = { id: track.id, name: track.title, offset: 0, startAt: Math.round(performance.now() - roundStartedAt) };
+      currentBuffer = buffer;
     } catch (error) {
-      console.warn('Could not play song:', error);
+      console.warn('Could not load song:', error);
       if (mine === ticket) status('That song could not be played.');
     }
   }
@@ -263,30 +264,38 @@ const Music = (() => {
   /** Next song for the current style, without repeats until the list runs out. */
   function next() {
     const tracks = pool();
-    if (!tracks.length) { current = null; ticket++; player.stop(); showTrack(); return; }
+    if (!tracks.length) { pause(); current = null; currentBuffer = null; ticket++; showTrack(); return; }
     queue = queue.filter(t => tracks.some(x => x.id === t.id));
     if (!queue.length) queue = [...tracks].sort(() => Math.random() - .5);
     if (queue.length > 1 && queue[0].id === current?.id) queue.push(queue.shift());
-    playTrack(queue.shift());
+    selectTrack(queue.shift());
   }
 
-  function play() {
-    wanted = true;
+  /** Called on every keystroke: keep the song going, and pause it shortly after typing stops. */
+  function keystroke() {
     if (!soundEnabled) return;
     songContext();
     if (!current) next();
-    else if (!player.playing) playTrack(current);
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(pause, IDLE_MS);
+    if (player.playing || !currentBuffer) return;
+    player.start(currentBuffer, resumeAt, .08);
+    // Remember where the song came in during this round, so the replay matches.
+    if (roundActive && !roundSong) roundSong = { id: current.id, name: current.title, offset: Math.round(resumeAt * 1000) / 1000, startAt: Math.round(performance.now() - roundStartedAt) };
   }
-  function pause() { wanted = false; ticket++; player.stop(); }
+  function pause() {
+    clearTimeout(idleTimer);
+    if (!player.playing) return;
+    resumeAt = player.position();
+    player.stop(.15);
+  }
 
   function roundStart() {
     roundActive = true;
     roundSong = null;
     roundStartedAt = performance.now();
-    if (!player.playing) play();
-    if (current && player.playing) roundSong = { id: current.id, name: current.title, offset: Math.round(player.position() * 1000) / 1000 };
   }
-  function roundEnd() { roundActive = false; player.relax(); }
+  function roundEnd() { roundActive = false; pause(); }
   function update(streak) { if (roundActive) player.update(streak); }
 
   // Controls
@@ -296,11 +305,10 @@ const Music = (() => {
       try { localStorage.setItem(STYLE_KEY, style); } catch {}
       queue = [];
       status('');
-      wanted = true;
       next();
     };
   });
-  $id('next-song').onclick = () => { wanted = true; status(''); next(); };
+  $id('next-song').onclick = () => { status(''); next(); };
   $id('upload-song').onclick = () => $id('song-file').click();
   $id('song-file').onchange = async event => {
     const field = event.currentTarget, files = [...field.files];
@@ -323,9 +331,8 @@ const Music = (() => {
     }
     if (!added.length) return;
     saveMySongs();
-    status(`Added ${added.length} ${added.length === 1 ? 'song' : 'songs'} to My songs.`);
-    wanted = true;
-    playTrack(asTrack(added[0]));
+    status(`Added ${added.length} ${added.length === 1 ? 'song' : 'songs'} to My songs. It plays when you type.`);
+    selectTrack(asTrack(added[0]));
   };
   $id('remove-song').onclick = () => {
     if (!current?.mine) return;
@@ -337,9 +344,10 @@ const Music = (() => {
     next();
   };
   showTrack();
+  next();
 
   return {
-    play, pause, next, roundStart, roundEnd, update,
+    keystroke, pause, next, roundStart, roundEnd, update,
     note: () => { if (roundActive) player.note(); },
     crack: () => { if (roundActive) player.crack(); },
     get roundSong() { return roundSong; }
