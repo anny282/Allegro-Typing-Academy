@@ -12,7 +12,21 @@ async function saveRun(run) {
 async function loadRuns() {
   const local = localRuns();
   if (apiAvailable) {
-    try { const response = await fetch('runs', { headers: { Accept: 'application/json' } }); if (!response.ok) throw new Error('Load failed'); const runs = await response.json(); if (!Array.isArray(runs)) throw new Error('Invalid response'); return [...runs, ...local].sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt)); } catch (error) { console.warn('Using local storage:', error); }
+    try { const response = await fetch('runs', { headers: { Accept: 'application/json' } }); if (!response.ok) throw new Error('Load failed'); const runs = await response.json(); if (!Array.isArray(runs)) throw new Error('Invalid response'); return [...runs, ...local.map(r => ({ ...r, local: true }))].sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt)); } catch (error) { console.warn('Using local storage:', error); }
   }
-  return local;
+  return local.map(r => ({ ...r, local: true }));
+}
+async function renameRun(run, title) {
+  const clean = title.trim().replace(/\s+/g, ' ').slice(0, 80) || null;
+  if (!run.local) {
+    const response = await fetch(`runs/${encodeURIComponent(run.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: clean }) });
+    if (!response.ok) throw new Error('Rename failed');
+    return await response.json();
+  }
+  const runs = localRuns();
+  const saved = runs.find(r => r.id === run.id);
+  if (!saved) throw new Error('Recording not found');
+  saved.title = clean;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(runs));
+  return saved;
 }

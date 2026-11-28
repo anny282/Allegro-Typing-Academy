@@ -11,6 +11,8 @@ public class Run {
     public int accuracy;
     public int musicality;
     public String genre;
+    public String title;
+    public String instrument;
     public List<Keystroke> keystrokes = new ArrayList<>();
 
     public static class Keystroke {
